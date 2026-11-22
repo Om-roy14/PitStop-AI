@@ -7,8 +7,12 @@ from sqlalchemy.orm import sessionmaker, declarative_base
 # ==========================================
 # DATABASE CONNECTION URL
 # ==========================================
-# Check if a cloud DATABASE_URL is provided (e.g., by Railway/Aiven)
+# Check if a cloud DATABASE_URL is provided (e.g., by Railway/Aiven/Render)
 DATABASE_URL = os.getenv("DATABASE_URL")
+
+# Fix Render / Heroku postgres:// scheme for SQLAlchemy
+if DATABASE_URL and DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+psycopg2://", 1)
 
 # Otherwise, fall back to building it from local config
 if not DATABASE_URL:
@@ -23,12 +27,13 @@ if not DATABASE_URL:
 # ==========================================
 # ENGINE & SESSION SETUP
 # ==========================================
+connect_args = {"connect_timeout": 10}
+if "mysql" in DATABASE_URL:
+    connect_args["ssl"] = {"fake_flag_to_enable_ssl": True}
+
 engine = create_engine(
     DATABASE_URL,
-    connect_args={
-        "ssl": {"fake_flag_to_enable_ssl": True},
-        "connect_timeout": 10,
-    },
+    connect_args=connect_args,
     pool_recycle=280,
     pool_pre_ping=True,
 )

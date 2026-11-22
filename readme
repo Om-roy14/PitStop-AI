@@ -135,3 +135,12 @@ Keep API keys and database credentials out of Git.
 Verify the database configuration before running.
 The current implementation should be treated as the source of truth; documentation files may describe planned functionality that is not yet implemented.
 Do not assume planned features are available unless they exist in the supplied code.
+
+
+
+(agentic_env) PS D:\PitStop\server> cd d:\PitStop\server
+(agentic_env) PS D:\PitStop\server> python -m uvicorn main:app --reload --port 8000
+
+
+(agentic_env) PS D:\PitStop> cd d:\PitStop\client
+(agentic_env) PS D:\PitStop\client> python -m http.server 3000
