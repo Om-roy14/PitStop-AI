@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 import os
 from datetime import datetime
 from typing import List, Optional
@@ -19,7 +20,7 @@ from Backend.agents.cold_mail_agent import get_cold_email
 from Backend.agents.digging_agent import info_company
 from Backend.email_service import send_real_email
 from Backend.auth import login_user, register_user, create_access_token, get_current_user
-from Backend.Databases.database import Base, engine, get_db
+from Backend.Databases.database import Base, engine, get_db, get_db_status, init_db
 from Backend.Databases.models import User, Portfolio, EmailLog, CompanyResearch
 
 # ==========================================
@@ -44,13 +45,17 @@ middleware = [
     )
 ]
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Attempt table initialization on startup without blocking port binding on transient DB delays
+    init_db()
+    yield
+
+
 # ==========================================
 # APP SETUP (single instance)
 # ==========================================
-app = FastAPI(title="PitStop AI API", middleware=middleware)
-
-# Initialize database tables (runs once, at import time)
-Base.metadata.create_all(bind=engine)
+app = FastAPI(title="PitStop AI API", middleware=middleware, lifespan=lifespan)
 
 # Fallback middleware to guarantee CORS headers pass through Railway's proxy
 @app.middleware("http")
@@ -105,7 +110,7 @@ class CompanyRequest(BaseModel):
 # ==========================================
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    return {"status": "ok", "database": get_db_status()}
 
 # ==========================================
 # API: AUTHENTICATION

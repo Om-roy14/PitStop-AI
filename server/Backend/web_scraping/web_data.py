@@ -1,14 +1,18 @@
 import os
+import requests
+from bs4 import BeautifulSoup
 from dotenv import load_dotenv
 from groq import Groq
-from langchain_community.document_loaders import WebBaseLoader
 
 # Load environment variables
 load_dotenv()
 
-# Initialize Groq client
-api_key = os.getenv("GROQ_API_KEY")
-client = Groq(api_key=api_key)
+
+def _get_groq_client() -> Groq:
+    api_key = os.getenv("GROQ_API_KEY")
+    if not api_key:
+        raise RuntimeError("GROQ_API_KEY environment variable is not set.")
+    return Groq(api_key=api_key)
 
 # =========================================
 # PROMPT DEFINITION
@@ -42,13 +46,19 @@ If a field is not available, use null.
 # =========================================
 def get_structured_data(url: str) -> str:
     """Scrapes a URL and uses an LLM to extract structured job data."""
-    
-    # 1. Load the webpage content
-    loader = WebBaseLoader(url)
-    docs = loader.load()
-    scraped_data = docs[0].page_content
+
+    # 1. Load the webpage content directly with a bounded timeout
+    response_http = requests.get(
+        url,
+        headers={"User-Agent": "Mozilla/5.0 (compatible; PitStopAI/1.0)"},
+        timeout=15,
+    )
+    response_http.raise_for_status()
+    soup = BeautifulSoup(response_http.text, "html.parser")
+    scraped_data = soup.get_text(separator="\n", strip=True)
 
     # 2. Extract structured data using Groq
+    client = _get_groq_client()
     response = client.chat.completions.create(
         model="openai/gpt-oss-120b",
         messages=[

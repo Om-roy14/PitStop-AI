@@ -9,11 +9,15 @@ from Backend.web_scraping.web_data import get_structured_data
 from Backend.Portfolio.extract_portfolio import get_portfolio_data
 from Backend.Databases.database import SessionLocal
 
-# Initialize OpenAI client to point to Groq
-client = OpenAI(
-    api_key=os.getenv("COLD_EMAIL_API_KEY"),
-    base_url="https://api.groq.com/openai/v1"
-)
+# Lazy OpenAI client pointing to Groq so missing API keys don't crash app startup
+def _get_client() -> OpenAI:
+    api_key = os.getenv("COLD_EMAIL_API_KEY")
+    if not api_key:
+        raise RuntimeError("COLD_EMAIL_API_KEY environment variable is not set.")
+    return OpenAI(
+        api_key=api_key,
+        base_url="https://api.groq.com/openai/v1"
+    )
 
 SYSTEM_PROMPT = """
 You are an expert cold-email generation agent.
@@ -132,6 +136,7 @@ def get_cold_email(url: str, name: str) -> str:
             portfolio_data=portfolio_data
         )
         
+        client = _get_client()
         response = client.chat.completions.create(
             model="openai/gpt-oss-120b",
             messages=[

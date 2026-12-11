@@ -5,9 +5,12 @@ from groq import Groq
 # Load environment variables
 load_dotenv()
 
-# Initialize Groq client
-api_key = os.getenv("GROQ_API_KEY")
-client = Groq(api_key=api_key)
+# Lazy client initialization so missing API keys don't crash app startup
+def _get_groq_client() -> Groq:
+    api_key = os.getenv("GROQ_API_KEY")
+    if not api_key:
+        raise RuntimeError("GROQ_API_KEY environment variable is not set.")
+    return Groq(api_key=api_key)
 
 SYSTEM_PROMPT = """
 You are an expert Interview Research Agent and Technical Career Strategist.
@@ -84,6 +87,7 @@ Provide 3–4 high-leverage technical and architectural questions:
 """
 
 def info_company(name: str) -> str:
+    client = _get_groq_client()
     response = client.chat.completions.create(
         model="openai/gpt-oss-120b",
         messages=[

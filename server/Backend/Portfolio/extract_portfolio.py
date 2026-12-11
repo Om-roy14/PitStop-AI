@@ -8,11 +8,15 @@ from Backend.Databases.models import Portfolio
 # Load environment variables
 load_dotenv()
 
-# Initialize OpenAI client to point to Groq
-client = OpenAI(
-    api_key=os.getenv("COLD_EMAIL_API_KEY"),
-    base_url="https://api.groq.com/openai/v1"
-)
+# Lazy OpenAI client pointing to Groq so missing API keys don't crash app startup
+def _get_client() -> OpenAI:
+    api_key = os.getenv("COLD_EMAIL_API_KEY")
+    if not api_key:
+        raise RuntimeError("COLD_EMAIL_API_KEY environment variable is not set.")
+    return OpenAI(
+        api_key=api_key,
+        base_url="https://api.groq.com/openai/v1"
+    )
 
 # =========================================
 # DATABASE DATA EXTRACTION
@@ -102,6 +106,7 @@ def get_portfolio_data(job_data: str, db: Session) -> str:
         project_data=project_records
     )
 
+    client = _get_client()
     response = client.chat.completions.create(
         model="openai/gpt-oss-120b",
         messages=[
