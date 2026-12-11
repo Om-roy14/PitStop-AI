@@ -9,6 +9,7 @@ load_dotenv()
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from fastapi.middleware import Middleware
@@ -58,23 +59,29 @@ async def lifespan(app: FastAPI):
 # ==========================================
 app = FastAPI(title="PitStop AI API", middleware=middleware, lifespan=lifespan)
 
-# Fallback middleware to guarantee CORS headers pass through Railway's proxy
-@app.middleware("http")
-async def add_cors_headers(request: Request, call_next):
-    if request.method == "OPTIONS":
-        response = Response()
-        response.headers["Access-Control-Allow-Origin"] = request.headers.get("origin", "https://pitstopai-eta.vercel.app")
-        response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS, PATCH"
-        response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-Requested-With"
-        response.headers["Access-Control-Allow-Credentials"] = "true"
-        return response
-
-    response = await call_next(request)
-    response.headers["Access-Control-Allow-Origin"] = request.headers.get("origin", "https://pitstopai-eta.vercel.app")
+def _apply_cors_headers(response: Response, request: Request) -> Response:
+    origin = request.headers.get("origin", "https://pitstopai-eta.vercel.app")
+    response.headers["Access-Control-Allow-Origin"] = origin
     response.headers["Access-Control-Allow-Credentials"] = "true"
     response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS, PATCH"
     response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-Requested-With"
     return response
+
+
+# Fallback middleware to guarantee CORS headers pass through proxy and error responses
+@app.middleware("http")
+async def add_cors_headers(request: Request, call_next):
+    if request.method == "OPTIONS":
+        return _apply_cors_headers(Response(), request)
+
+    try:
+        response = await call_next(request)
+    except Exception as exc:
+        response = JSONResponse(
+            status_code=500,
+            content={"detail": f"Internal server error: {exc}"},
+        )
+    return _apply_cors_headers(response, request)
 
 # ==========================================
 # REQUEST MODELS
