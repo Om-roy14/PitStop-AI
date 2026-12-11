@@ -4,7 +4,7 @@ import logging
 import os
 import threading
 import time
-from urllib.parse import quote_plus
+from urllib.parse import parse_qsl, quote_plus, urlencode, urlparse, urlunparse
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import OperationalError
@@ -24,12 +24,20 @@ def _resolve_database_url() -> str | None:
             url = url.replace("postgresql://", "postgresql+psycopg2://", 1)
         elif url.startswith("mysql://"):
             url = url.replace("mysql://", "mysql+pymysql://", 1)
+
+        # PyMySQL rejects Aiven's ?ssl-mode=REQUIRED query param; SSL is handled via connect_args
+        if url.startswith("mysql+pymysql://"):
+            parsed = urlparse(url)
+            if parsed.query:
+                filtered_q = [(k, v) for k, v in parse_qsl(parsed.query) if k.lower() != "ssl-mode"]
+                url = urlunparse(parsed._replace(query=urlencode(filtered_q)))
         return url
 
-    from Backend.config import DB_USER, DB_PASSWORD, DB_HOST, DB_NAME
+    from Backend.config import DB_USER, DB_PASSWORD, DB_HOST, DB_PORT, DB_NAME
     if all([DB_USER, DB_PASSWORD, DB_HOST, DB_NAME]):
         encoded_password = quote_plus(DB_PASSWORD)
-        return f"mysql+pymysql://{DB_USER}:{encoded_password}@{DB_HOST}/{DB_NAME}"
+        host_part = f"{DB_HOST}:{DB_PORT}" if DB_PORT and ":" not in DB_HOST else DB_HOST
+        return f"mysql+pymysql://{DB_USER}:{encoded_password}@{host_part}/{DB_NAME}"
 
     return None
 
