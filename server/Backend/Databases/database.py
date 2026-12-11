@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
+import time
 from urllib.parse import quote_plus
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker, declarative_base
 
 logger = logging.getLogger(__name__)
@@ -41,11 +44,13 @@ engine = None
 _SessionFactory = None
 _db_initialized = False
 _db_error: str | None = None
+_init_lock = threading.Lock()
 
 if DATABASE_URL:
     connect_args: dict = {}
     if DATABASE_URL.startswith(("mysql", "postgresql")):
-        connect_args["connect_timeout"] = 5
+        # Allow enough time for sleeping serverless cloud DBs to cold-wake
+        connect_args["connect_timeout"] = 20
     if "mysql" in DATABASE_URL:
         connect_args["ssl"] = {"fake_flag_to_enable_ssl": True}
 
@@ -62,8 +67,8 @@ if DATABASE_URL:
     )
 
 
-def init_db() -> bool:
-    """Create database tables if configured; returns True on success."""
+def init_db(retries: int = 2, retry_delay: float = 2.0) -> bool:
+    """Create database tables if configured; retries briefly if DB is waking up."""
     global _db_initialized, _db_error
     if _db_initialized:
         return True
@@ -72,15 +77,39 @@ def init_db() -> bool:
         logger.warning(_db_error)
         return False
 
-    try:
-        Base.metadata.create_all(bind=engine)
-        _db_initialized = True
-        _db_error = None
-        return True
-    except Exception as exc:
-        _db_error = str(exc)
-        logger.error("Database initialization failed: %s", exc)
+    with _init_lock:
+        if _db_initialized:
+            return True
+        for attempt in range(retries):
+            try:
+                Base.metadata.create_all(bind=engine)
+                _db_initialized = True
+                _db_error = None
+                return True
+            except OperationalError as exc:
+                _db_error = str(exc)
+                logger.warning("DB wake/init attempt %d/%d failed: %s", attempt + 1, retries, exc)
+                if attempt + 1 < retries:
+                    time.sleep(retry_delay)
+            except Exception as exc:
+                _db_error = str(exc)
+                logger.error("Database initialization failed: %s", exc)
+                return False
         return False
+
+
+def ping_db() -> tuple[bool, str | None]:
+    """Verify live database connectivity (wakes sleeping DBs on demand)."""
+    if engine is None:
+        return False, "Database is not configured."
+    if not init_db():
+        return False, _db_error
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        return True, None
+    except Exception as exc:
+        return False, str(exc)
 
 
 def get_db_status() -> dict:

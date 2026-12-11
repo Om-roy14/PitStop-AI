@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 import os
+import threading
 from datetime import datetime
 from typing import List, Optional
 
@@ -20,7 +21,7 @@ from Backend.agents.cold_mail_agent import get_cold_email
 from Backend.agents.digging_agent import info_company
 from Backend.email_service import send_real_email
 from Backend.auth import login_user, register_user, create_access_token, get_current_user
-from Backend.Databases.database import Base, engine, get_db, get_db_status, init_db
+from Backend.Databases.database import Base, engine, get_db, get_db_status, init_db, ping_db
 from Backend.Databases.models import User, Portfolio, EmailLog, CompanyResearch
 
 # ==========================================
@@ -47,8 +48,8 @@ middleware = [
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Attempt table initialization on startup without blocking port binding on transient DB delays
-    init_db()
+    # Initialize tables in background so $PORT binds immediately even if the DB is waking up
+    threading.Thread(target=init_db, daemon=True).start()
     yield
 
 
@@ -111,6 +112,14 @@ class CompanyRequest(BaseModel):
 @app.get("/health")
 def health():
     return {"status": "ok", "database": get_db_status()}
+
+
+@app.get("/health/db")
+def health_db():
+    ok, detail = ping_db()
+    if not ok:
+        raise HTTPException(status_code=503, detail=detail or "Database unavailable")
+    return {"status": "ok", "database": "ready"}
 
 # ==========================================
 # API: AUTHENTICATION
